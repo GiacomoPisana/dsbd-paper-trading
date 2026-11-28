@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+package papertrading.portfolio.v1;
+
+import "google/type/money.proto";
+
+// Applies executed orders to the simulated portfolios. Its only client is the orders service.
+service PortfolioService {
+  // Applies an order to the portfolio of its user, at most once per order_id.
+  //
+  // Idempotent: a call that repeats an order_id already applied (or rejected) changes nothing
+  // and returns the outcome stored for the first call, with replayed = true. So the caller can
+  // retry after a timeout or a lost reply without the risk of moving cash twice.
+  //
+  // A business outcome (applied, or rejected for insufficient cash or shares) is a normal reply.
+  // gRPC status codes are kept for the call itself:
+  //   INVALID_ARGUMENT     the request is malformed (no order_id, quantity <= 0, ...)
+  //   FAILED_PRECONDITION  the order_id was already used for a different order
+  //   UNAUTHENTICATED      missing or invalid service token
+  //   UNAVAILABLE          the portfolio database is not reachable: safe to retry
+  rpc ApplyOrder(ApplyOrderRequest) returns (ApplyOrderResponse);
+}
+
+enum Side {
+  SIDE_UNSPECIFIED = 0;
+  SIDE_BUY = 1;
+  SIDE_SELL = 2;
+}
+
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_APPLIED = 1;
+  OUTCOME_REJECTED = 2;
+}
+
+enum RejectReason {
+  REJECT_REASON_UNSPECIFIED = 0;
+  REJECT_REASON_INSUFFICIENT_CASH = 1;
+  REJECT_REASON_INSUFFICIENT_SHARES = 2;
+  REJECT_REASON_PORTFOLIO_NOT_FOUND = 3;
+  REJECT_REASON_PORTFOLIO_CLOSED = 4;
+}
+
+message ApplyOrderRequest {
+  // Chosen by orders when it accepts the order (a UUID): the idempotency key of this call.
+  string order_id = 1;
+  string user_id = 2;
+  string symbol = 3;
+  Side side = 4;
+  // Whole shares, greater than zero.
+  int64 quantity = 5;
+  // Execution price of one share, in USD, already rounded to the tick size.
+  google.type.Money price = 6;
+}
+
+message ApplyOrderResponse {
+  string order_id = 1;
+  Outcome outcome = 2;
+  // Set only when outcome is OUTCOME_REJECTED.
+  RejectReason reject_reason = 3;
+  // Cash of the portfolio after the order.
+  google.type.Money cash = 4;
+  // Shares of the symbol held after the order.
+  int64 position_quantity = 5;
+  // True when this is the stored outcome of an earlier call with the same order_id.
+  bool replayed = 6;
+}

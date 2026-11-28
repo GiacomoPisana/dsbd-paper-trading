@@ -28,3 +28,9 @@ venv/
 .DS_Store
 Thumbs.db
 *:Zone.Identifier
+
+# Generated secrets (keys, passwords): never committed
+secrets/
+
+# Generated gRPC code
+gen/

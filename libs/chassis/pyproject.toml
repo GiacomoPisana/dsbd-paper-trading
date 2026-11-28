@@ -1,0 +1,20 @@
+[project]
+name = "chassis"
+version = "0.1.0"
+description = "Cross-cutting concerns shared by every service: config, logging, request id, resilient calls, auth, health"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165",
+    "httpx>=0.29",
+    "pydantic-settings>=2.16",
+    "pyjwt[crypto]>=2.15",
+    "sqlalchemy>=2.1",
+    "grpcio>=1.85",
+]
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
