@@ -1,0 +1,13 @@
+# Only what the images need is sent to the builder: never secrets, environments or local data.
+.git
+.venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/tests
+secrets
+private
+gen
+docs
+.env
+.env.*
