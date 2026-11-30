@@ -1,6 +1,5 @@
 import uuid
 from datetime import UTC, date, datetime, time
-from decimal import Decimal
 
 import pytest
 from sqlalchemy import select, text
@@ -10,7 +9,8 @@ from app.calendar import last_closed_session
 from app.collector import Collector
 from app.credits import CreditLimiter
 from app.models import CollectionRun, Price, Symbol
-from app.source import Bar, RateLimited, Series, SourceUnavailable, SymbolNotFound
+from app.source import RateLimited, SourceUnavailable, SymbolNotFound
+from tests.fakes import Clock, FakeSource
 
 NY = "America/New_York"
 
@@ -33,34 +33,6 @@ def test_last_closed_session(now_utc, expected):
 
 
 # --- collection -------------------------------------------------------------------------------
-
-
-class FakeSource:
-    """Answers from a table of bars per symbol, or with the error set for that symbol."""
-
-    def __init__(self):
-        self.bars: dict[str, list[Bar]] = {}
-        self.errors: dict[str, Exception] = {}
-        self.calls: list[tuple[str, int]] = []
-
-    def add(self, symbol: str, *days: date, close: str = "100"):
-        price = Decimal(close)
-        self.bars.setdefault(symbol, []).extend(Bar(d, price, price + 1, price - 1, price, 1000) for d in days)
-
-    def daily_bars(self, symbol: str, *, days: int) -> Series:
-        self.calls.append((symbol, days))
-        if symbol in self.errors:
-            raise self.errors[symbol]
-        bars = sorted(self.bars.get(symbol, []), key=lambda b: b.trade_date)[-days:]
-        return Series(symbol, "NASDAQ", "USD", bars)
-
-
-class Clock:
-    def __init__(self, now: datetime):
-        self.now = now
-
-    def __call__(self):
-        return self.now
 
 
 @pytest.fixture
