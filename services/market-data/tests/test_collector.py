@@ -190,3 +190,13 @@ def test_run_is_recorded(engine, settings, source, clock):
     with engine.connect() as connection:
         run = connection.execute(select(CollectionRun)).one()
     assert run.status == "SUCCEEDED" and run.rows_upserted == 1 and run.finished_at is not None
+
+
+def test_without_a_key_no_credit_is_spent(engine, settings, source, clock):
+    watch(engine, "AAPL")
+    source.configured = False
+    run = make_collector(engine, settings, source, clock).run_once()
+    assert run.status == "FAILED" and run.note == "source rejected the request: check the API key"
+    assert source.calls == [] and run.credits_used == 0
+    assert CreditLimiter(engine, per_minute=8, per_day=800).used() == {"minute": 0, "day": 0}
+    assert symbol_row(engine, "AAPL").last_error == "no Twelve Data API key configured"

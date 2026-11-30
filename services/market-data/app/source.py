@@ -60,11 +60,12 @@ class SourceRejected(SourceError):
 
 class TwelveDataClient:
     def __init__(self, api_key: str, base_url: str, *, timeout: float = 10.0, transport: httpx.BaseTransport | None = None):
+        self.configured = bool(api_key.strip())
         # The key travels in a header, never in the URL: URLs end up in logs and proxies.
         self._client = httpx.Client(
             base_url=base_url,
             timeout=timeout,
-            headers={"Authorization": f"apikey {api_key}"},
+            headers={"Authorization": f"apikey {api_key.strip()}"} if self.configured else {},
             transport=transport,
         )
 
@@ -73,6 +74,8 @@ class TwelveDataClient:
 
     def daily_bars(self, symbol: str, *, days: int) -> Series:
         """The last `days` daily bars of `symbol`, oldest first (one credit)."""
+        if not self.configured:
+            raise SourceRejected("no Twelve Data API key configured")
         params = {
             "symbol": symbol,
             "interval": "1day",

@@ -63,3 +63,12 @@ def test_errors_are_classified(status, body, error):
 def test_transport_errors_mean_unavailable():
     with pytest.raises(SourceUnavailable):
         client_answering(0, httpx.ConnectTimeout("timed out")).daily_bars("AAPL", days=30)
+
+
+def test_without_a_key_the_source_is_not_called():
+    seen = []
+    client = TwelveDataClient("  ", "https://source.test", transport=httpx.MockTransport(lambda r: seen.append(r)))
+    assert not client.configured
+    with pytest.raises(SourceRejected, match="no Twelve Data API key"):
+        client.daily_bars("AAPL", days=30)
+    assert seen == []

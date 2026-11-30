@@ -83,6 +83,9 @@ class Collector:
 
     def update_symbol(self, symbol: str, target: date) -> SymbolResult:
         """Bring one symbol up to `target`: one credit, one call, one transaction to store the bars."""
+        if not getattr(self._source, "configured", True):  # no key: a configuration problem, not worth a credit
+            self._mark(symbol, error="no Twelve Data API key configured")
+            return SymbolResult(Outcome.REJECTED)
         if not self._limiter.try_acquire():
             return SymbolResult(Outcome.NO_CREDITS)
 
