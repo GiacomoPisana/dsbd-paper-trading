@@ -39,6 +39,7 @@ docker compose ps
 | Servizio | URL locale |
 |----------|------------|
 | `users`  | http://127.0.0.1:8001 (documentazione OpenAPI su `/docs`) |
+| `market-data` | http://127.0.0.1:8002 |
 
 ## API
 
@@ -63,6 +64,22 @@ TOKEN=$(curl -s -X POST http://127.0.0.1:8001/v1/auth/login -H 'Content-Type: ap
 curl http://127.0.0.1:8001/v1/users/me -H "Authorization: Bearer $TOKEN"
 ```
 
+### market-data
+
+| Metodo e path | Accesso | Descrizione |
+|---------------|---------|-------------|
+| `GET /v1/watchlist` | utente | Titoli seguiti, con stato e data dell'ultima chiusura |
+| `PUT /v1/watchlist/{symbol}` | utente | Segue un titolo (idempotente): 201 aggiunto, 200 già presente, 202 storico in arrivo, 422 simbolo sconosciuto |
+| `DELETE /v1/watchlist/{symbol}` | utente | Smette di seguirlo (204, idempotente) |
+| `GET /v1/prices/{symbol}/latest` | autenticato | Ultima chiusura con data; `stale: true` se la raccolta è indietro rispetto alla seduta attesa |
+| `GET /v1/prices/{symbol}/average?days=N` | autenticato | Media delle chiusure degli ultimi N giorni di borsa |
+| `GET /v1/prices/{symbol}?limit=N` | autenticato | Ultime N candele OHLCV |
+| `GET /v1/collections/status` | autenticato | Seduta attesa, titoli indietro, crediti usati, ultima raccolta |
+| `POST /internal/v1/collections` | servizi | Esegue subito un passaggio di raccolta |
+
+La raccolta parte da sola ogni minuto e lavora solo dopo le 16:30 di New York: porta ogni titolo
+seguito fino all'ultima seduta chiusa, recuperando anche i giorni eventualmente saltati.
+
 Gli errori seguono il formato Problem Details (RFC 9457) e riportano il `request_id`, presente anche
 nell'header `X-Request-ID` della risposta e in ogni riga di log del servizio.
 
@@ -70,8 +87,8 @@ nell'header `X-Request-ID` della risposta e in ogni riga di log del servizio.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e libs/chassis -r services/users/requirements-dev.txt
+.venv/bin/pip install -e libs/chassis -r services/users/requirements-dev.txt -r services/market-data/requirements-dev.txt
 .venv/bin/python -m pytest libs/chassis/tests
-(cd services/users && ../../.venv/bin/python -m pytest)   # PostgreSQL reale via Testcontainers
+for s in users market-data; do (cd services/$s && ../../.venv/bin/python -m pytest); done   # PostgreSQL reale via Testcontainers
 ./scripts/lock.sh   # dopo aver modificato un requirements.in
 ```

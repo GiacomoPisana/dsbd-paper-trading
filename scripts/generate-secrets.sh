@@ -54,5 +54,8 @@ if [[ -s "$DIR/twelve_data_api_key" ]]; then
 elif [[ -n "${TWELVE_DATA_API_KEY:-}" ]]; then
   create twelve_data_api_key printf '%s' "$TWELVE_DATA_API_KEY"
 else
-  echo "MISSING  twelve_data_api_key: run again with TWELVE_DATA_API_KEY=<key>" >&2
+  # An empty key lets the stack start: market-data reports "check the API key" until it is set.
+  : > "$DIR/twelve_data_api_key"
+  chmod 644 "$DIR/twelve_data_api_key"
+  echo "EMPTY    twelve_data_api_key: run again with TWELVE_DATA_API_KEY=<key> to set it" >&2
 fi

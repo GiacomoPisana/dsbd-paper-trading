@@ -1,0 +1,4 @@
+# Test tools: installed for development and CI, never in the image.
+-r requirements.txt
+pytest
+testcontainers[postgres]

@@ -44,6 +44,16 @@ x-users-env: &users-env
   DB_USER: users
   LOG_LEVEL: INFO
 
+# --- market-data --------------------------------------------------------------------------------
+
+x-market-data-env: &market-data-env
+  DB_HOST: market-data-db
+  DB_NAME: market_data
+  DB_USER: market_data
+  LOG_LEVEL: INFO
+  USERS_URL: http://users:8000
+  CLIENT_ID: market-data
+
 services:
   users-db:
     <<: *postgres
@@ -90,6 +100,52 @@ services:
     restart: unless-stopped
     networks: [backend]
 
+  market-data-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: market_data
+      POSTGRES_DB: market_data
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - { source: market_data_db_password, target: db_password }
+    volumes:
+      - market-data-db-data:/var/lib/postgresql/data
+    networks: [backend]
+
+  market-data-migrate:
+    <<: *hardening
+    image: paper-trading/market-data:dev
+    build: { context: ., dockerfile: services/market-data/Dockerfile }
+    command: ["alembic", "upgrade", "head"]
+    environment: *market-data-env
+    secrets:
+      - { source: market_data_db_password, target: db_password }
+    depends_on:
+      market-data-db: { condition: service_healthy }
+    restart: "no"
+    networks: [backend]
+
+  # Collects the prices after the close of New York, and serves them. Several replicas can run:
+  # the lease lets one collect at a time, and the credits of the source are counted in the database.
+  market-data:
+    <<: *hardening
+    image: paper-trading/market-data:dev
+    build: { context: ., dockerfile: services/market-data/Dockerfile }
+    environment: *market-data-env
+    secrets:
+      - { source: market_data_db_password, target: db_password }
+      - { source: jwt_public_key, target: jwt_public_key.pem }
+      - { source: market_data_client_secret, target: client_secret }
+      - { source: twelve_data_api_key, target: twelve_data_api_key }
+    ports:
+      - "127.0.0.1:8002:8000"
+    healthcheck: *ready-check
+    depends_on:
+      market-data-db: { condition: service_healthy }
+      market-data-migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+    networks: [backend]
+
 # --- shared resources ---------------------------------------------------------------------------
 
 secrets:
@@ -97,9 +153,13 @@ secrets:
   jwt_private_key: { file: ./secrets/jwt_private_key.pem }
   jwt_public_key: { file: ./secrets/jwt_public_key.pem }
   service_clients: { file: ./secrets/service_clients }
+  market_data_db_password: { file: ./secrets/market_data_db_password }
+  market_data_client_secret: { file: ./secrets/market_data_client_secret }
+  twelve_data_api_key: { file: ./secrets/twelve_data_api_key }
 
 volumes:
   users-db-data:
+  market-data-db-data:
 
 networks:
   backend:
