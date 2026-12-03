@@ -29,10 +29,12 @@ x-postgres: &postgres
     retries: 10
     start_period: 10s
 
+# The check starts a Python interpreter: on a loaded host that alone can take a few seconds, so the
+# timeout leaves room for it beyond the 2 s given to /ready.
 x-ready-check: &ready-check
   test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
   interval: 10s
-  timeout: 3s
+  timeout: 5s
   retries: 3
   start_period: 10s
 
