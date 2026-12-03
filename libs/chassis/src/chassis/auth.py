@@ -18,6 +18,7 @@ from typing import Literal
 import httpx
 import jwt
 from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from chassis.errors import DependencyUnavailable, Forbidden, Unauthorized
 
@@ -66,14 +67,17 @@ class TokenVerifier:
         return Principal(claims["sub"], kind, frozenset(claims.get("scope", "").split()))
 
 
-def get_principal(request: Request) -> Principal:
+# Declares the bearer scheme in the OpenAPI document (the Authorize button of /docs); the missing
+# token is reported by get_principal, as problem+json, instead of by FastAPI.
+bearer_scheme = HTTPBearer(auto_error=False, description="Token from POST /v1/auth/login (users) or /v1/auth/token (services)")
+
+
+def get_principal(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)) -> Principal:
     """FastAPI dependency: the caller, from the bearer token; 401 without a valid one."""
-    header = request.headers.get("Authorization", "")
-    scheme, _, token = header.partition(" ")
-    if scheme.lower() != "bearer" or not token:
+    if credentials is None or not credentials.credentials:
         raise Unauthorized("missing bearer token", headers={"WWW-Authenticate": "Bearer"})
     verifier: TokenVerifier = request.app.state.token_verifier
-    return verifier.verify(token)
+    return verifier.verify(credentials.credentials)
 
 
 def require_service(principal: Principal = Depends(get_principal)) -> Principal:

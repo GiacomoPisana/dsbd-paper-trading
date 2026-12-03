@@ -92,6 +92,24 @@ def test_rejected_tokens(client, keys, claims):
     assert api.get("/me", headers={"Authorization": f"Bearer {token(keys[0], **claims)}"}).status_code == 401
 
 
+@pytest.mark.parametrize("header", [None, "Basic abc", "Bearer "])
+def test_missing_bearer_token_is_a_problem_401(client, header):
+    api, _ = client
+    response = api.get("/me", headers={"Authorization": header} if header else {})
+    assert response.status_code == 401
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_openapi_declares_the_bearer_scheme(client):
+    """So that /docs shows the Authorize button and sends the token."""
+    api, _ = client
+    spec = api.get("/openapi.json").json()
+    schemes = spec["components"]["securitySchemes"]
+    assert schemes["HTTPBearer"] == {"type": "http", "scheme": "bearer", "description": schemes["HTTPBearer"]["description"]}
+    assert spec["paths"]["/me"]["get"]["security"] == [{"HTTPBearer": []}]
+
+
 def test_token_signed_by_another_key_is_rejected(client):
     api, _ = client
     other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
