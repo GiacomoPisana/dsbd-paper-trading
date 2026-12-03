@@ -40,6 +40,7 @@ docker compose ps
 |----------|------------|
 | `users`  | http://127.0.0.1:8001 (documentazione OpenAPI su `/docs`) |
 | `market-data` | http://127.0.0.1:8002 |
+| `portfolio` | http://127.0.0.1:8003 (REST), 127.0.0.1:50051 (gRPC) |
 
 ## API
 
@@ -80,6 +81,20 @@ curl http://127.0.0.1:8001/v1/users/me -H "Authorization: Bearer $TOKEN"
 La raccolta parte da sola ogni minuto e lavora solo dopo le 16:30 di New York: porta ogni titolo
 seguito fino all'ultima seduta chiusa, recuperando anche i giorni eventualmente saltati.
 
+### portfolio
+
+| Metodo e path | Accesso | Descrizione |
+|---------------|---------|-------------|
+| `POST /v1/portfolios` | utente | Apre il proprio portafoglio con il capitale iniziale (10 000 USD): 201 aperto, 200 già aperto |
+| `GET /v1/portfolios/me` | utente | Cash e posizioni |
+| `GET /v1/portfolios/me/audit` | utente | Verifica l'invariante 3: cash = capitale iniziale − acquisti + vendite |
+| `POST /internal/v1/portfolios/{user_id}/close` | servizi | Chiude il portafoglio (passo della chiusura del conto) |
+| gRPC `PortfolioService.ApplyOrder` | servizi | Applica un ordine eseguito; idempotente sull'`order_id` ([contratto](proto/papertrading/portfolio/v1/portfolio.proto)) |
+
+Gli esiti di business (applicato, rifiutato per cash o azioni insufficienti) sono risposte normali;
+gli status gRPC indicano problemi della chiamata: `INVALID_ARGUMENT`, `FAILED_PRECONDITION`
+(`order_id` riusato per un ordine diverso), `UNAUTHENTICATED`, `UNAVAILABLE` (si può ripetere).
+
 Gli errori seguono il formato Problem Details (RFC 9457) e riportano il `request_id`, presente anche
 nell'header `X-Request-ID` della risposta e in ogni riga di log del servizio.
 
@@ -87,8 +102,9 @@ nell'header `X-Request-ID` della risposta e in ogni riga di log del servizio.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e libs/chassis -r services/users/requirements-dev.txt -r services/market-data/requirements-dev.txt
+.venv/bin/pip install -e libs/chassis -r services/users/requirements-dev.txt -r services/market-data/requirements-dev.txt -r services/portfolio/requirements-dev.txt grpcio-tools
+PYTHON=.venv/bin/python ./scripts/gen-proto.sh   # codice gRPC in gen/ (non versionato)
 .venv/bin/python -m pytest libs/chassis/tests
-for s in users market-data; do (cd services/$s && ../../.venv/bin/python -m pytest); done   # PostgreSQL reale via Testcontainers
-./scripts/lock.sh   # dopo aver modificato un requirements.in
+for s in users market-data portfolio; do (cd services/$s && ../../.venv/bin/python -m pytest); done   # PostgreSQL reale via Testcontainers
+./scripts/lock.sh   # dopo aver modificato un requirements*.in
 ```

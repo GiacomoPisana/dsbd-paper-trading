@@ -54,6 +54,16 @@ x-market-data-env: &market-data-env
   USERS_URL: http://users:8000
   CLIENT_ID: market-data
 
+# --- portfolio ----------------------------------------------------------------------------------
+
+x-portfolio-env: &portfolio-env
+  DB_HOST: portfolio-db
+  DB_NAME: portfolio
+  DB_USER: portfolio
+  LOG_LEVEL: INFO
+  USERS_URL: http://users:8000
+  CLIENT_ID: portfolio
+
 services:
   users-db:
     <<: *postgres
@@ -146,6 +156,51 @@ services:
     restart: unless-stopped
     networks: [backend]
 
+  portfolio-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: portfolio
+      POSTGRES_DB: portfolio
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - { source: portfolio_db_password, target: db_password }
+    volumes:
+      - portfolio-db-data:/var/lib/postgresql/data
+    networks: [backend]
+
+  portfolio-migrate:
+    <<: *hardening
+    image: paper-trading/portfolio:dev
+    build: { context: ., dockerfile: services/portfolio/Dockerfile }
+    command: ["alembic", "upgrade", "head"]
+    environment: *portfolio-env
+    secrets:
+      - { source: portfolio_db_password, target: db_password }
+    depends_on:
+      portfolio-db: { condition: service_healthy }
+    restart: "no"
+    networks: [backend]
+
+  # Cash and positions. REST on 8000 for users, gRPC on 50051 for orders (ApplyOrder).
+  portfolio:
+    <<: *hardening
+    image: paper-trading/portfolio:dev
+    build: { context: ., dockerfile: services/portfolio/Dockerfile }
+    environment: *portfolio-env
+    secrets:
+      - { source: portfolio_db_password, target: db_password }
+      - { source: jwt_public_key, target: jwt_public_key.pem }
+      - { source: portfolio_client_secret, target: client_secret }
+    ports:
+      - "127.0.0.1:8003:8000"
+      - "127.0.0.1:50051:50051"  # gRPC, published for manual tests (Postman, grpcurl)
+    healthcheck: *ready-check
+    depends_on:
+      portfolio-db: { condition: service_healthy }
+      portfolio-migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+    networks: [backend]
+
 # --- shared resources ---------------------------------------------------------------------------
 
 secrets:
@@ -156,10 +211,13 @@ secrets:
   market_data_db_password: { file: ./secrets/market_data_db_password }
   market_data_client_secret: { file: ./secrets/market_data_client_secret }
   twelve_data_api_key: { file: ./secrets/twelve_data_api_key }
+  portfolio_db_password: { file: ./secrets/portfolio_db_password }
+  portfolio_client_secret: { file: ./secrets/portfolio_client_secret }
 
 volumes:
   users-db-data:
   market-data-db-data:
+  portfolio-db-data:
 
 networks:
   backend:

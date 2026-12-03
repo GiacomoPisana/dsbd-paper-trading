@@ -1,0 +1,14 @@
+# Direct dependencies of the portfolio service, and of the chassis library it uses.
+# Locked with hashes into requirements.txt by scripts/lock.sh: edit this file, never that one.
+fastapi
+uvicorn[standard]
+sqlalchemy
+psycopg[binary]
+alembic
+pydantic-settings
+httpx
+pyjwt[crypto]
+# gRPC server, google.type.Money, and the standard health service
+grpcio
+googleapis-common-protos
+grpcio-health-checking
