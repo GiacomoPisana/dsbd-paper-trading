@@ -1,8 +1,8 @@
-"""Client of the users service: is this account active?
+"""Client of the users service, shared by the services that need to know if an account is active.
 
-A GET, so retried on failure; behind a circuit breaker, so that with users down the watchlist
-fails fast with 503 instead of holding a thread for every timeout. The call carries a service
-token of market-data, obtained with its client credentials.
+A GET, so retried on failure; behind a circuit breaker, so that with users down the caller fails
+fast with 503 instead of holding a thread for every timeout. The call carries a service token of
+the calling service, obtained with its client credentials.
 """
 
 import uuid

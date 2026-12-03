@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.collector import Collector, Outcome
 from app.models import CollectionRun, Price, Symbol, SymbolStatus, WatchlistEntry
-from app.users_client import UsersClient
 from chassis.errors import Forbidden, NotFound, ProblemError
+from chassis.users_client import UsersClient
 
 log = logging.getLogger(__name__)
 

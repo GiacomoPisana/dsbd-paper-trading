@@ -18,13 +18,13 @@ from app.credits import CreditLimiter
 from app.db import build_engine
 from app.schemas import AverageOut, BarOut, CollectionRunOut, CollectionStatusOut, LatestPriceOut, WatchlistItemOut
 from app.source import TwelveDataClient
-from app.users_client import UsersClient
 from chassis.app import create_service_app
 from chassis.auth import Principal, TokenVerifier, get_principal, require_service
 from chassis.config import read_secret_file
 from chassis.db import database_check, make_session_factory, session_dependency
 from chassis.errors import Forbidden, Unauthorized
 from chassis.logging import configure_logging
+from chassis.users_client import UsersClient
 
 SYMBOL = Path(pattern=r"^[A-Za-z0-9.\-]{1,16}$", description="Ticker symbol, e.g. AAPL")
 
