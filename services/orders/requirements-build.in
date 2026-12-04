@@ -1,0 +1,5 @@
+# Only for the build stage that generates the gRPC code: never installed in the image.
+# Constrained to the runtime lock, so the generated code matches the grpcio and protobuf it runs on.
+-c requirements.txt
+grpcio-tools
+googleapis-common-protos

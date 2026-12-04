@@ -66,6 +66,18 @@ x-portfolio-env: &portfolio-env
   USERS_URL: http://users:8000
   CLIENT_ID: portfolio
 
+# --- orders -------------------------------------------------------------------------------------
+
+x-orders-env: &orders-env
+  DB_HOST: orders-db
+  DB_NAME: orders
+  DB_USER: orders
+  LOG_LEVEL: INFO
+  USERS_URL: http://users:8000
+  CLIENT_ID: orders
+  MARKET_DATA_URL: http://market-data:8000
+  PORTFOLIO_TARGET: portfolio:50051
+
 services:
   users-db:
     <<: *postgres
@@ -203,6 +215,51 @@ services:
     restart: unless-stopped
     networks: [backend]
 
+  orders-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: orders
+      POSTGRES_DB: orders
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - { source: orders_db_password, target: db_password }
+    volumes:
+      - orders-db-data:/var/lib/postgresql/data
+    networks: [backend]
+
+  orders-migrate:
+    <<: *hardening
+    image: paper-trading/orders:dev
+    build: { context: ., dockerfile: services/orders/Dockerfile }
+    command: ["alembic", "upgrade", "head"]
+    environment: *orders-env
+    secrets:
+      - { source: orders_db_password, target: db_password }
+    depends_on:
+      orders-db: { condition: service_healthy }
+    restart: "no"
+    networks: [backend]
+
+  # Receives the orders: price from market-data (HTTP), applied by portfolio (gRPC). It does not
+  # wait for them at startup: if one is down, orders stay PENDING and the worker completes them.
+  orders:
+    <<: *hardening
+    image: paper-trading/orders:dev
+    build: { context: ., dockerfile: services/orders/Dockerfile }
+    environment: *orders-env
+    secrets:
+      - { source: orders_db_password, target: db_password }
+      - { source: jwt_public_key, target: jwt_public_key.pem }
+      - { source: orders_client_secret, target: client_secret }
+    ports:
+      - "127.0.0.1:8004:8000"
+    healthcheck: *ready-check
+    depends_on:
+      orders-db: { condition: service_healthy }
+      orders-migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+    networks: [backend]
+
 # --- shared resources ---------------------------------------------------------------------------
 
 secrets:
@@ -215,11 +272,14 @@ secrets:
   twelve_data_api_key: { file: ./secrets/twelve_data_api_key }
   portfolio_db_password: { file: ./secrets/portfolio_db_password }
   portfolio_client_secret: { file: ./secrets/portfolio_client_secret }
+  orders_db_password: { file: ./secrets/orders_db_password }
+  orders_client_secret: { file: ./secrets/orders_client_secret }
 
 volumes:
   users-db-data:
   market-data-db-data:
   portfolio-db-data:
+  orders-db-data:
 
 networks:
   backend:

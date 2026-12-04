@@ -41,6 +41,7 @@ docker compose ps
 | `users`  | http://127.0.0.1:8001 (documentazione OpenAPI su `/docs`) |
 | `market-data` | http://127.0.0.1:8002 |
 | `portfolio` | http://127.0.0.1:8003 (REST), 127.0.0.1:50051 (gRPC) |
+| `orders` | http://127.0.0.1:8004 |
 
 ## API
 
@@ -95,6 +96,21 @@ Gli esiti di business (applicato, rifiutato per cash o azioni insufficienti) son
 gli status gRPC indicano problemi della chiamata: `INVALID_ARGUMENT`, `FAILED_PRECONDITION`
 (`order_id` riusato per un ordine diverso), `UNAUTHENTICATED`, `UNAVAILABLE` (si può ripetere).
 
+### orders
+
+| Metodo e path | Accesso | Descrizione |
+|---------------|---------|-------------|
+| `POST /v1/orders` + header `Idempotency-Key` | utente | Inserisce un ordine `{symbol, side: BUY\|SELL, quantity}` e lo esegue all'ultima chiusura: 201 eseguito o rifiutato, 202 ancora in corso, 200 richiesta ripetuta (stesso ordine) |
+| `GET /v1/orders/{id}` | utente | Un proprio ordine, con stato, prezzo e data del prezzo usati |
+| `GET /v1/orders?status=&limit=` | utente | I propri ordini, dal più recente |
+
+`Idempotency-Key` è obbligatoria (es. un UUID nuovo per ogni ordine): ripetere la richiesta con la
+stessa chiave restituisce l'ordine già creato e non lo applica una seconda volta; la stessa chiave
+con un ordine diverso dà 422. Motivi di rifiuto: `NO_PRICE`, `INSUFFICIENT_CASH`,
+`INSUFFICIENT_SHARES`, `PORTFOLIO_NOT_FOUND`, `PORTFOLIO_CLOSED`, `PRICE_UNAVAILABLE`
+(market-data irraggiungibile per 15 minuti). Se portfolio o market-data non rispondono, l'ordine
+resta `PENDING` e un worker in background lo completa appena tornano.
+
 Gli errori seguono il formato Problem Details (RFC 9457) e riportano il `request_id`, presente anche
 nell'header `X-Request-ID` della risposta e in ogni riga di log del servizio.
 
@@ -102,9 +118,9 @@ nell'header `X-Request-ID` della risposta e in ogni riga di log del servizio.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e libs/chassis -r services/users/requirements-dev.txt -r services/market-data/requirements-dev.txt -r services/portfolio/requirements-dev.txt grpcio-tools
+.venv/bin/pip install -e libs/chassis -r services/users/requirements-dev.txt -r services/market-data/requirements-dev.txt -r services/portfolio/requirements-dev.txt -r services/orders/requirements-dev.txt grpcio-tools
 PYTHON=.venv/bin/python ./scripts/gen-proto.sh   # codice gRPC in gen/ (non versionato)
 .venv/bin/python -m pytest libs/chassis/tests
-for s in users market-data portfolio; do (cd services/$s && ../../.venv/bin/python -m pytest); done   # PostgreSQL reale via Testcontainers
+for s in users market-data portfolio orders; do (cd services/$s && ../../.venv/bin/python -m pytest); done   # PostgreSQL reale via Testcontainers
 ./scripts/lock.sh   # dopo aver modificato un requirements*.in
 ```

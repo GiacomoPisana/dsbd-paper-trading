@@ -1,0 +1,13 @@
+# Direct dependencies of the orders service, and of the chassis library it uses.
+# Locked with hashes into requirements.txt by scripts/lock.sh: edit this file, never that one.
+fastapi
+uvicorn[standard]
+sqlalchemy
+psycopg[binary]
+alembic
+pydantic-settings
+httpx
+pyjwt[crypto]
+# gRPC client of portfolio and google.type.Money
+grpcio
+googleapis-common-protos
