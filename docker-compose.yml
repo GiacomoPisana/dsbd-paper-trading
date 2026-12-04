@@ -11,16 +11,23 @@ x-logging: &logging
   options: { max-size: "10m", max-file: "3" }  # logs rotate instead of filling the disk
 
 # Every service container: read-only file system, no Linux capabilities, no privilege escalation.
+# On stop, 30 s before SIGKILL instead of Docker's 10: uvicorn gives requests in progress up to 10 s,
+# then the workers finish the order or the closure in hand (their lease is 30 s). A kill is still
+# safe, by design (leases expire, every step is idempotent), but a clean stop is cheaper.
 x-hardening: &hardening
   read_only: true
   tmpfs: [/tmp]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 30s
   logging: *logging
 
 x-postgres: &postgres
   image: postgres:17-alpine
   restart: unless-stopped
+  # Time for the shutdown checkpoint: killed, PostgreSQL loses nothing (it replays its WAL at the
+  # next start), but a clean stop restarts faster.
+  stop_grace_period: 30s
   logging: *logging
   healthcheck:
     test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
