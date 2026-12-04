@@ -110,8 +110,8 @@ class PortfolioClient:
     portfolio is not touched again.
     """
 
-    def __init__(self, target: str, token: Callable[[], str], *, deadline: float = 3.0,
-                 retry: RetryPolicy = RetryPolicy(attempts=3, base_delay=0.2, budget=15.0),
+    def __init__(self, target: str, token: Callable[[], str], *, deadline: float = 2.0,
+                 retry: RetryPolicy = RetryPolicy(attempts=2, base_delay=0.2, budget=6.0),
                  breaker: CircuitBreaker | None = None, sleep: Callable[[float], None] = time.sleep):
         # One channel per process: it keeps one HTTP/2 connection, multiplexing every call.
         self._channel = grpc.intercept_channel(grpc.insecure_channel(target), ClientInterceptor(token))

@@ -27,8 +27,9 @@ class Settings(ServiceSettings):
     market_data_timeout: float = 2.0
 
     portfolio_target: str = "portfolio:50051"
-    # Deadline of one ApplyOrder call; the client retries it a few times within the processing lease.
-    portfolio_deadline: float = 3.0
+    # Deadline of one ApplyOrder call, retried once: with portfolio down the client gets its 202 in
+    # about 4 s, and the worker keeps retrying in the background.
+    portfolio_deadline: float = 2.0
 
     worker_enabled: bool = True
     worker_interval: float = 2.0  # seconds between two passes over the pending orders
