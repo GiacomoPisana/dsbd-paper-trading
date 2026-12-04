@@ -52,7 +52,7 @@ docker compose ps
 | `POST /v1/users` | pubblico | Registrazione `{email, password}`; header `Idempotency-Key` facoltativo |
 | `POST /v1/auth/login` | pubblico | Login `{email, password}` → token JWT (15 minuti) |
 | `GET /v1/users/me` | utente | Profilo dell'utente autenticato |
-| `DELETE /v1/users/me` | utente | Avvia la chiusura del conto (202) |
+| `DELETE /v1/users/me` | utente | Chiude il conto: 200 chiuso, 202 chiusura in corso (un servizio non risponde, la completa un worker); ripetibile |
 | `POST /v1/auth/token` | servizi | Token di servizio (OAuth 2.0 client credentials) |
 | `GET /internal/v1/users/{id}` | servizi | Stato di un utente, per gli altri servizi |
 
@@ -66,6 +66,12 @@ TOKEN=$(curl -s -X POST http://127.0.0.1:8001/v1/auth/login -H 'Content-Type: ap
 curl http://127.0.0.1:8001/v1/users/me -H "Authorization: Bearer $TOKEN"
 ```
 
+**Chiusura del conto.** Il conto passa subito a `DELETING` (login rifiutato, nessun nuovo
+portafoglio o titolo seguito), poi users chiede a portfolio di chiudere il portafoglio e a
+market-data di svuotare la watchlist, e infine lo segna `DELETED`: l'email si può registrare di
+nuovo. Il portafoglio chiuso resta come registro (cash, posizioni, ordini applicati) e rifiuta i
+nuovi ordini con `PORTFOLIO_CLOSED`. Se un servizio non risponde, la chiusura riprende da sola.
+
 ### market-data
 
 | Metodo e path | Accesso | Descrizione |
@@ -78,6 +84,7 @@ curl http://127.0.0.1:8001/v1/users/me -H "Authorization: Bearer $TOKEN"
 | `GET /v1/prices/{symbol}?limit=N` | autenticato | Ultime N candele OHLCV |
 | `GET /v1/collections/status` | autenticato | Seduta attesa, titoli indietro, crediti usati, ultima raccolta |
 | `POST /internal/v1/collections` | servizi | Esegue subito un passaggio di raccolta |
+| `DELETE /internal/v1/watchlists/{user_id}` | servizi | Svuota la watchlist (passo della chiusura del conto) |
 
 La raccolta parte da sola ogni minuto e lavora solo dopo le 16:30 di New York: porta ogni titolo
 seguito fino all'ultima seduta chiusa, recuperando anche i giorni eventualmente saltati.
