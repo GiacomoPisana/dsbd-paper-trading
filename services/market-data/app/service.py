@@ -86,6 +86,19 @@ def unwatch(user_id: uuid.UUID, symbol: str, session: Session) -> None:
     session.commit()
 
 
+def clear_watchlist(user_id: uuid.UUID, session: Session) -> int:
+    """Step of the account closure: forget what the user watched. Repeatable; returns the entries removed.
+
+    The symbols and their prices stay: they are shared with the other users, and a symbol nobody
+    watches any more is simply no longer collected.
+    """
+    removed = session.execute(delete(WatchlistEntry).where(WatchlistEntry.user_id == user_id)).rowcount
+    session.commit()
+    if removed:
+        log.info("watchlist cleared", extra={"user_id": str(user_id), "entries": removed})
+    return removed
+
+
 def watchlist(user_id: uuid.UUID, session: Session) -> list[dict]:
     last_bar = select(func.max(Price.trade_date)).where(Price.symbol == WatchlistEntry.symbol).scalar_subquery()
     rows = session.execute(

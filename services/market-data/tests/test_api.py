@@ -118,3 +118,21 @@ def test_collection_status_and_manual_run(api, token, user, fake_source, engine)
     assert run.status_code == 200 and run.json()["status"] == "SUCCEEDED"
     assert api.post("/internal/v1/collections", headers=token("service:ops", service=True)).status_code == 204
     assert api.get("/v1/collections/status", headers=token(user)).json()["symbols_behind"] == 0
+
+
+def test_account_closure_clears_the_watchlist(api, token, user, fake_source):
+    fake_source.add("AAPL", date(2026, 11, 30))
+    fake_source.add("MSFT", date(2026, 11, 30))
+    other = str(uuid.uuid4())
+    for symbol in ("AAPL", "MSFT"):
+        api.put(f"/v1/watchlist/{symbol}", headers=token(user))
+    api.put("/v1/watchlist/AAPL", headers=token(other))
+    service_token = token("service:users", service=True)
+
+    assert api.delete(f"/internal/v1/watchlists/{user}", headers=token(user)).status_code == 403
+    assert api.delete(f"/internal/v1/watchlists/{user}", headers=service_token).status_code == 204
+    assert api.delete(f"/internal/v1/watchlists/{user}", headers=service_token).status_code == 204  # repeatable
+
+    assert api.get("/v1/watchlist", headers=token(user)).json() == []
+    assert [item["symbol"] for item in api.get("/v1/watchlist", headers=token(other)).json()] == ["AAPL"]
+    assert api.get("/v1/prices/AAPL/latest", headers=token(other)).status_code == 200  # shared data stays

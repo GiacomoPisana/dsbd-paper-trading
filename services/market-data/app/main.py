@@ -116,6 +116,12 @@ def create_app(settings: Settings | None = None, *, source=None, users=None, clo
         run = collector.run_once()
         return Response(status_code=204) if run is None else run
 
+    @app.delete("/internal/v1/watchlists/{user_id}", status_code=204, tags=["internal"])
+    def clear_watchlist(user_id: uuid.UUID, _: Principal = Depends(require_service), session: Session = Depends(get_session)):
+        """Step of the account closure: empty the user's watchlist. Idempotent."""
+        service.clear_watchlist(user_id, session)
+        return Response(status_code=204)
+
     app.state.collector = collector
     app.state.started_at = datetime.now(UTC)
     return app
