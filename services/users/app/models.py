@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, DateTime, Index, MetaData, String, Uuid, func, text
+from sqlalchemy import CheckConstraint, DateTime, Index, Integer, MetaData, String, Uuid, func, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Constraint names fixed by convention, so that migrations can refer to them.
@@ -42,9 +42,18 @@ class User(Base):
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # The account closure, while status is DELETING: when its next attempt is due (in the future while
+    # a replica works on it, as a lease, and after a failure, as a backoff), how many failed, and why.
+    closure_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    closure_next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closure_last_error: Mapped[str | None] = mapped_column(String(200))
+    closure_request_id: Mapped[str | None] = mapped_column(String(128))  # of the DELETE: the worker logs under it
+
     __table_args__ = (
         CheckConstraint("status IN ('ACTIVE', 'DELETING', 'DELETED')", name="status"),
         # One live account per email. The database decides between two registrations that
         # arrive together, on any replica; closed accounts do not count.
         Index("uq_users_email_live", "email", unique=True, postgresql_where=text("status <> 'DELETED'")),
+        # The query of the closure worker: only the accounts being closed are indexed.
+        Index("ix_users_closure_due", "closure_next_attempt_at", postgresql_where=text("status = 'DELETING'")),
     )
