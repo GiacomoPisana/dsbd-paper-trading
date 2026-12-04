@@ -156,13 +156,17 @@ def test_a_service_token_cannot_act_as_a_user(client):
 # --- account closure --------------------------------------------------------------------------
 
 
-def test_account_closure(client):
-    register(client)
+def test_account_closure(client, steps):
+    user_id = register(client).json()["id"]
     token = login(client).json()["access_token"]
 
-    closing = client.delete("/v1/users/me", headers=bearer(token))
-    assert closing.status_code == 202 and closing.json()["status"] == "DELETING"
-    assert client.delete("/v1/users/me", headers=bearer(token)).status_code == 202  # repeatable
+    closed = client.delete("/v1/users/me", headers=bearer(token))
+    assert closed.status_code == 200 and closed.json()["status"] == "DELETED"
+    assert [name for name, _ in steps.calls] == ["portfolio", "market-data"]  # portfolio first
+    assert all(str(uid) == user_id for _, uid in steps.calls)
+
+    again = client.delete("/v1/users/me", headers=bearer(token))  # repeatable
+    assert again.status_code == 200 and again.json()["status"] == "DELETED"
     assert client.get("/v1/users/me", headers=bearer(token)).status_code == 404
     assert login(client).status_code == 401
 

@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app import service
+from app.closure import AccountClosure, ClosureSteps, ClosureTiming, ClosureWorker, RemoteClosureSteps
 from app.config import Settings
 from app.db import build_engine
 from app.repository import UserRepository
@@ -30,20 +31,36 @@ from chassis.logging import configure_logging
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, closure_steps: ClosureSteps | None = None) -> FastAPI:
     settings = settings or Settings()
     configure_logging(settings.service_name, settings.log_level)
 
     engine = build_engine(settings)
-    get_session = session_dependency(make_session_factory(engine))
+    sessions = make_session_factory(engine)
+    get_session = session_dependency(sessions)
     public_key = read_secret_file(settings.jwt_public_key_file)
     issuer = JwtIssuer(read_secret_file(settings.jwt_private_key_file), public_key)
     clients = ServiceClients.from_text(read_secret_file(settings.service_clients_file) or "")
     passwords = Passwords()
 
+    # users issues the tokens, so it signs its own service token for the closure steps.
+    def own_service_token() -> str:
+        return issuer.issue("service:users", typ="service", scope=INTERNAL_SCOPE, ttl=settings.service_token_ttl)
+
+    remote_steps = None if closure_steps else RemoteClosureSteps(settings.portfolio_url, settings.market_data_url, own_service_token)
+    closure = AccountClosure(sessions, closure_steps or remote_steps,
+                             ClosureTiming(lease=settings.closure_lease, retry_max_delay=settings.closure_retry_max_delay))
+    worker = ClosureWorker(closure, settings.closure_interval, settings.closure_batch) if settings.closure_worker_enabled else None
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        if worker:
+            worker.start()
         yield
+        if worker:
+            worker.stop()
+        if remote_steps:
+            remote_steps.close()
         engine.dispose()  # close the pooled connections when the process stops
 
     app = create_service_app(
@@ -82,10 +99,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def me(user_id: uuid.UUID = Depends(current_user_id), users: UserRepository = Depends(get_users)):
         return service.get_active(user_id, users)
 
-    @app.delete("/v1/users/me", response_model=UserOut, status_code=202, tags=["accounts"])
-    def close_account(user_id: uuid.UUID = Depends(current_user_id), users: UserRepository = Depends(get_users)):
-        # 202 Accepted: the closure has started, and completes once the other services are told.
-        return service.begin_account_closure(user_id, users)
+    @app.delete("/v1/users/me", response_model=UserOut, tags=["accounts"], responses={
+        200: {"description": "Closed: portfolio closed, watchlist emptied, status DELETED"},
+        202: {"description": "Closing: a service did not answer, the closure completes in the background"},
+    })
+    def close_account(response: Response, user_id: uuid.UUID = Depends(current_user_id)):
+        """Close the account: the portfolio is closed (kept as a record), the watchlist emptied.
+
+        Repeatable: on an account already closed it answers 200 again.
+        """
+        user = closure.request(user_id)
+        response.status_code = 200 if user.status == "DELETED" else 202
+        return user
 
     # --- tokens ---------------------------------------------------------------------------
 
@@ -123,6 +148,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise service.AccountNotFound("no such user")
         return user
 
+    app.state.closure = closure
     return app
 
 

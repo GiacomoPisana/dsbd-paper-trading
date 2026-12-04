@@ -89,19 +89,3 @@ def get_active(user_id: uuid.UUID, users: UserRepository) -> User:
     if user is None or user.status != UserStatus.ACTIVE:
         raise AccountNotFound("no active account")
     return user
-
-
-def begin_account_closure(user_id: uuid.UUID, users: UserRepository) -> User:
-    """Mark the account as closing; repeating the request is harmless.
-
-    The rest of the closure (closing the portfolio, emptying the watchlist, then DELETED) is
-    carried out step by step by the closure worker, so that it survives a crash halfway.
-    """
-    user = users.get(user_id)
-    if user is None or user.status == UserStatus.DELETED:
-        raise AccountNotFound("no active account")
-    if user.status == UserStatus.ACTIVE:
-        user.status = UserStatus.DELETING
-        users.save(user)
-        log.info("account closure started", extra={"user_id": str(user.id)})
-    return user

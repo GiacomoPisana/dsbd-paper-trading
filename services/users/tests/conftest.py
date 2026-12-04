@@ -13,6 +13,7 @@ from testcontainers.community.postgres import PostgresContainer
 
 from app.config import Settings
 from app.main import create_app
+from chassis.errors import DependencyUnavailable
 
 SERVICE_DIR = Path(__file__).resolve().parents[1]
 ORDERS_SECRET = "orders-test-secret"
@@ -52,6 +53,7 @@ def settings(postgres, key_files) -> Settings:
         jwt_public_key_file=str(key_files / "public.pem"),
         service_clients_file=str(key_files / "clients"),
         log_level="WARNING",
+        closure_worker_enabled=False,  # the tests run the passes of the worker themselves
     )
 
 
@@ -63,9 +65,42 @@ def migrated(settings):
     command.upgrade(config, "head")
 
 
+class FakeClosureSteps:
+    """portfolio and market-data as the closure sees them: idempotent steps that can be made to fail."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.calls: list[tuple[str, object]] = []
+        self.down: set[str] = set()  # "portfolio", "market-data"
+
+    def _step(self, name: str, user_id) -> None:
+        self.calls.append((name, user_id))
+        if name in self.down:
+            raise DependencyUnavailable(f"{name} unavailable (ConnectError)")
+
+    def close_portfolio(self, user_id) -> None:
+        self._step("portfolio", user_id)
+
+    def clear_watchlist(self, user_id) -> None:
+        self._step("market-data", user_id)
+
+
 @pytest.fixture(scope="session")
-def app(settings, migrated):
-    return create_app(settings)
+def session_steps():
+    return FakeClosureSteps()
+
+
+@pytest.fixture
+def steps(session_steps):
+    session_steps.reset()
+    return session_steps
+
+
+@pytest.fixture(scope="session")
+def app(settings, migrated, session_steps):
+    return create_app(settings, closure_steps=session_steps)
 
 
 @pytest.fixture(autouse=True)

@@ -29,6 +29,15 @@ class Settings(ServiceSettings):
     access_token_ttl: int = 900  # seconds: a user token lives 15 minutes
     service_token_ttl: int = 300
 
+    # The account closure: the internal endpoints it calls, and its worker
+    portfolio_url: str = "http://portfolio:8000"
+    market_data_url: str = "http://market-data:8000"
+    closure_worker_enabled: bool = True
+    closure_interval: float = 5.0  # seconds between two passes over the closures to complete
+    closure_batch: int = 10
+    closure_lease: float = 30.0  # a closure in progress is not taken by another replica for this long
+    closure_retry_max_delay: float = 300.0
+
     @property
     def database_url(self) -> URL:
         return URL.create(
