@@ -38,6 +38,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.clients import MarketDataClient, PortfolioClient, PortfolioRefused, PortfolioUnavailable
 from app.models import Order, OrderStatus, RejectReason, Side
 from chassis.errors import DependencyUnavailable, NotFound, ProblemError
+from chassis.logging import request_id_var
+from chassis.request_id import current_request_id
 
 log = logging.getLogger(__name__)
 
@@ -96,6 +98,7 @@ class OrderService:
                 .values(id=uuid.uuid4(), user_id=user_id, idempotency_key=idempotency_key,
                         request_hash=request.fingerprint(), symbol=request.symbol, side=request.side,
                         quantity=request.quantity, status=OrderStatus.PENDING, attempts=0,
+                        request_id=current_request_id(),
                         next_attempt_at=lease)  # claimed by this request from the start
                 .on_conflict_do_nothing(index_elements=[Order.user_id, Order.idempotency_key])
                 .returning(Order.id)
@@ -149,28 +152,35 @@ class OrderService:
                 .returning(Order.id)
             ).first() is not None
 
-    def claim_due(self, limit: int) -> list[uuid.UUID]:
-        """Take up to `limit` pending orders that are due, skipping those another replica is claiming."""
+    def claim_due(self, limit: int) -> list[tuple[uuid.UUID, str | None]]:
+        """Take up to `limit` pending orders that are due, skipping those another replica is claiming.
+
+        Returns their ids, with the request id each was created under.
+        """
         with self._sessions.begin() as session:
-            ids = list(session.scalars(
-                select(Order.id)
+            claimed = [tuple(row) for row in session.execute(
+                select(Order.id, Order.request_id)
                 .where(Order.status == OrderStatus.PENDING, Order.next_attempt_at <= func.now())
                 .order_by(Order.next_attempt_at)
                 .limit(limit)
                 .with_for_update(skip_locked=True)
-            ))
-            if ids:
+            )]
+            if claimed:
+                ids = [order_id for order_id, _ in claimed]
                 session.execute(update(Order).where(Order.id.in_(ids)).values(next_attempt_at=self._lease()))
-        return ids
+        return claimed
 
     def run_pending(self, limit: int = 10) -> int:
         """One pass of the worker: process the pending orders that are due."""
         ids = self.claim_due(limit)
-        for order_id in ids:
+        for order_id, request_id in ids:
+            token = request_id_var.set(request_id)  # the logs of this attempt carry the id of the original request
             try:
                 self.process(order_id)
             except Exception:  # one broken order must not stop the others; its lease expires and it is retried
                 log.exception("processing failed", extra={"order_id": str(order_id)})
+            finally:
+                request_id_var.reset(token)
         return len(ids)
 
     # --- executing ------------------------------------------------------------------------------

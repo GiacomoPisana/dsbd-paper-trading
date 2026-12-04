@@ -1,5 +1,6 @@
 """The rules of orders, against a real PostgreSQL, with fake market-data and portfolio."""
 
+import logging
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
@@ -9,6 +10,7 @@ from sqlalchemy import text
 
 from app.models import OrderStatus, Side
 from app.service import IdempotencyKeyReused, OrderRequest, execution_price
+from chassis.logging import request_id_var
 
 BUY_10 = OrderRequest("AAPL", Side.BUY, 10)
 
@@ -220,6 +222,34 @@ def test_the_client_retry_pushes_a_pending_order(orders, owner, portfolio, engin
     assert again.status == OrderStatus.EXECUTED
 
 
+def test_the_worker_logs_under_the_request_id_of_the_order(orders, owner, portfolio, engine):
+    portfolio.fail_before = 1
+    token = request_id_var.set("client-req-7")
+    try:
+        orders.place(owner, "k1", BUY_10)
+    finally:
+        request_id_var.reset(token)
+
+    seen = []
+
+    class Capture(logging.Handler):
+        def emit(self, record):
+            seen.append((record.getMessage(), request_id_var.get()))
+
+    logger = logging.getLogger("app.service")
+    handler, level = Capture(), logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    try:
+        make_due(engine)
+        orders.run_pending()  # a pass of the worker: no request of its own
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+
+    assert ("order executed", "client-req-7") in seen
+
+
 def test_an_order_being_processed_is_not_taken_by_the_worker(orders, owner, portfolio):
     portfolio.fail_before = 1
     orders.place(owner, "k1", BUY_10)  # pending, with its backoff in the future
@@ -247,6 +277,6 @@ def test_replicas_never_claim_the_same_order(orders, owner, portfolio, market_da
     with ThreadPoolExecutor(4) as pool:
         claimed = list(pool.map(lambda _: orders.claim_due(10), range(4)))
 
-    ids = [order_id for batch in claimed for order_id in batch]
+    ids = [order_id for batch in claimed for order_id, _ in batch]
     assert len(ids) == 20
     assert len(set(ids)) == 20
