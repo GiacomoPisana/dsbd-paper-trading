@@ -1,5 +1,7 @@
 # DSBD Paper Trading
 
+[![CI](https://github.com/GiacomoPisana/dsbd-paper-trading/actions/workflows/ci.yml/badge.svg)](https://github.com/GiacomoPisana/dsbd-paper-trading/actions/workflows/ci.yml)
+
 Piattaforma di paper trading a microservizi — Homework 1, Distributed Systems & Big Data, a.a. 2026/2027.
 
 Gli utenti si registrano, seguono un insieme di titoli azionari, aprono un portafoglio con capitale simulato
@@ -123,11 +125,34 @@ nell'header `X-Request-ID` della risposta e in ogni riga di log del servizio.
 
 ## Sviluppo e test
 
+Servono Python 3.12 e Docker (i test avviano PostgreSQL in container, con Testcontainers).
+
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e libs/chassis -r services/users/requirements-dev.txt -r services/market-data/requirements-dev.txt -r services/portfolio/requirements-dev.txt -r services/orders/requirements-dev.txt grpcio-tools
-PYTHON=.venv/bin/python ./scripts/gen-proto.sh   # codice gRPC in gen/ (non versionato)
-.venv/bin/python -m pytest libs/chassis/tests
-for s in users market-data portfolio orders; do (cd services/$s && ../../.venv/bin/python -m pytest); done   # PostgreSQL reale via Testcontainers
-./scripts/lock.sh   # dopo aver modificato un requirements*.in
+./scripts/test.sh                    # chassis e tutti i servizi
+./scripts/test.sh orders portfolio   # solo alcuni
+./scripts/lock.sh                    # dopo aver modificato un requirements*.in
+```
+
+Ogni servizio ha il proprio ambiente (`services/<servizio>/.venv`, creato al primo avvio) con le
+proprie dipendenze bloccate e verificate con hash: i servizi sono indipendenti e possono usare
+versioni diverse della stessa libreria. Il codice gRPC viene generato in `gen/` (non versionato).
+La CI su GitHub Actions esegue lo stesso script per ogni servizio, poi costruisce lo stack da zero
+e ci verifica le invarianti.
+
+## Verifica delle invarianti
+
+Con lo stack avviato, `scripts/check_invariants.py` (solo libreria standard) crea alcuni utenti e
+invia insieme raffiche di ordini: più acquisti di quanti il cash ne consenta, più vendite delle
+azioni possedute, e ogni ordine più volte con la stessa `Idempotency-Key`. Poi incrocia quello che
+dicono orders e portfolio:
+
+1. **saldi non negativi**: cash e posizioni mai sotto zero;
+2. **una sola applicazione per ordine**: le ripetizioni ottengono lo stesso ordine, portfolio ha
+   applicato esattamente gli ordini che orders dà per eseguiti, una ripetizione tardiva non cambia nulla;
+3. **conservazione del cash**: cash = capitale iniziale − acquisti eseguiti + vendite eseguite
+   (importi presi da orders), e posizione = azioni comprate − vendute.
+
+```bash
+python3 scripts/check_invariants.py --symbol AAPL   # un titolo già seguito, con un prezzo
+python3 scripts/check_invariants.py --seed-price    # senza chiave Twelve Data: un titolo di test
 ```
