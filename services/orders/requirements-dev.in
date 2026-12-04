@@ -1,0 +1,7 @@
+# Test tools, for development and CI: never installed in the image.
+# Locked with hashes into requirements-dev.txt by scripts/lock.sh, together with the runtime
+# dependencies and at their versions (-c), so the tests run on exactly what the image runs.
+-r requirements.in
+-c requirements.txt
+pytest
+testcontainers[postgres]
