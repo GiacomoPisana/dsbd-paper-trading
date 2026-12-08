@@ -7,6 +7,8 @@ Piattaforma di paper trading a microservizi — Homework 1, Distributed Systems 
 Gli utenti si registrano, seguono un insieme di titoli azionari, aprono un portafoglio con capitale simulato
 e inseriscono ordini di acquisto e vendita eseguiti ai prezzi di chiusura reali, raccolti ogni giorno da una fonte esterna.
 
+La relazione, con le scelte progettuali e le figure dell'architettura, è in [REPORT.pdf](REPORT.pdf).
+
 ## Servizi
 
 | Servizio      | Responsabilità                                                        |
