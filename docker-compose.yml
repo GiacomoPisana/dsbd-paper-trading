@@ -96,7 +96,7 @@ services:
       - { source: users_db_password, target: db_password }
     volumes:
       - users-db-data:/var/lib/postgresql/data
-    networks: [backend]
+    networks: [users-db-net]
 
   # Applies the migrations once, before any replica of users starts, then exits.
   users-migrate:
@@ -110,7 +110,7 @@ services:
     depends_on:
       users-db: { condition: service_healthy }
     restart: "no"
-    networks: [backend]
+    networks: [users-db-net]
 
   users:
     <<: *hardening
@@ -129,7 +129,7 @@ services:
       users-db: { condition: service_healthy }
       users-migrate: { condition: service_completed_successfully }
     restart: unless-stopped
-    networks: [backend]
+    networks: [services, users-db-net]
 
   market-data-db:
     <<: *postgres
@@ -141,7 +141,7 @@ services:
       - { source: market_data_db_password, target: db_password }
     volumes:
       - market-data-db-data:/var/lib/postgresql/data
-    networks: [backend]
+    networks: [market-data-db-net]
 
   market-data-migrate:
     <<: *hardening
@@ -154,7 +154,7 @@ services:
     depends_on:
       market-data-db: { condition: service_healthy }
     restart: "no"
-    networks: [backend]
+    networks: [market-data-db-net]
 
   # Collects the prices after the close of New York, and serves them. Several replicas can run:
   # the lease lets one collect at a time, and the credits of the source are counted in the database.
@@ -175,7 +175,7 @@ services:
       market-data-db: { condition: service_healthy }
       market-data-migrate: { condition: service_completed_successfully }
     restart: unless-stopped
-    networks: [backend]
+    networks: [services, market-data-db-net]
 
   portfolio-db:
     <<: *postgres
@@ -187,7 +187,7 @@ services:
       - { source: portfolio_db_password, target: db_password }
     volumes:
       - portfolio-db-data:/var/lib/postgresql/data
-    networks: [backend]
+    networks: [portfolio-db-net]
 
   portfolio-migrate:
     <<: *hardening
@@ -200,7 +200,7 @@ services:
     depends_on:
       portfolio-db: { condition: service_healthy }
     restart: "no"
-    networks: [backend]
+    networks: [portfolio-db-net]
 
   # Cash and positions. REST on 8000 for users, gRPC on 50051 for orders (ApplyOrder).
   portfolio:
@@ -220,7 +220,7 @@ services:
       portfolio-db: { condition: service_healthy }
       portfolio-migrate: { condition: service_completed_successfully }
     restart: unless-stopped
-    networks: [backend]
+    networks: [services, portfolio-db-net]
 
   orders-db:
     <<: *postgres
@@ -232,7 +232,7 @@ services:
       - { source: orders_db_password, target: db_password }
     volumes:
       - orders-db-data:/var/lib/postgresql/data
-    networks: [backend]
+    networks: [orders-db-net]
 
   orders-migrate:
     <<: *hardening
@@ -245,7 +245,7 @@ services:
     depends_on:
       orders-db: { condition: service_healthy }
     restart: "no"
-    networks: [backend]
+    networks: [orders-db-net]
 
   # Receives the orders: price from market-data (HTTP), applied by portfolio (gRPC). It does not
   # wait for them at startup: if one is down, orders stay PENDING and the worker completes them.
@@ -265,7 +265,7 @@ services:
       orders-db: { condition: service_healthy }
       orders-migrate: { condition: service_completed_successfully }
     restart: unless-stopped
-    networks: [backend]
+    networks: [services, orders-db-net]
 
 # --- shared resources ---------------------------------------------------------------------------
 
@@ -288,5 +288,13 @@ volumes:
   portfolio-db-data:
   orders-db-data:
 
+# Two levels. `services`: the four services, which find each other by name (users:8000,
+# portfolio:50051); it also gives market-data its way out to Twelve Data. One internal network per
+# database (no route outside), shared only by the database, its service and its migrations: a
+# service cannot even reach the database of another, on top of not having its password.
 networks:
-  backend:
+  services:
+  users-db-net: { internal: true }
+  market-data-db-net: { internal: true }
+  portfolio-db-net: { internal: true }
+  orders-db-net: { internal: true }
