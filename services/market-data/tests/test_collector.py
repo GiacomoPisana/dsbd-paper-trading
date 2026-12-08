@@ -45,8 +45,8 @@ def clock():
     return Clock(datetime(2026, 11, 30, 22, 0, tzinfo=UTC))  # Monday 17:00 NY: target Monday 30
 
 
-def make_collector(engine, settings, source, clock, *, per_minute=8, owner="replica-a"):
-    limiter = CreditLimiter(engine, per_minute=per_minute, per_day=800)
+def make_collector(engine, settings, source, clock, *, per_minute=8, per_day=800, owner="replica-a"):
+    limiter = CreditLimiter(engine, per_minute=per_minute, per_day=per_day)
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
     return Collector(sessions, engine, source, limiter, settings, owner=owner, clock=clock)
 
@@ -136,16 +136,18 @@ def test_the_pass_stops_at_the_credit_limit_and_the_next_one_resumes(engine, set
     watch(engine, *symbols)
     for symbol in symbols:
         source.add(symbol, date(2026, 11, 30))
-    collector = make_collector(engine, settings, source, clock, per_minute=8)
+    # The daily limit, not the minute one: the windows follow the database clock, and a pass that
+    # crossed into a new minute would rightly find fresh credits there (a flaky test, seen in CI).
+    collector = make_collector(engine, settings, source, clock, per_minute=100, per_day=8)
     run = collector.run_once()
     assert run.status == "PARTIAL" and run.symbols_updated == 8 and run.note == "credits of the plan exhausted"
     assert len(source.calls) == 8
-    with engine.begin() as connection:  # the next minute
-        connection.execute(text("DELETE FROM api_credits WHERE scope = 'minute'"))
+    with engine.begin() as connection:  # the next day
+        connection.execute(text("DELETE FROM api_credits WHERE scope = 'day'"))
     assert collector.run_once().symbols_updated == 2
 
 
-def test_a_429_closes_the_minute_for_every_replica(engine, settings, source, clock):
+def test_a_429_closes_the_minute_for_every_replica(engine, settings, source, clock, steady_minute):
     watch(engine, "AAPL", "MSFT")
     source.errors["AAPL"] = RateLimited("too many")
     source.add("MSFT", date(2026, 11, 30))

@@ -62,6 +62,16 @@ def engine(settings, migrated):
     engine.dispose()
 
 
+@pytest.fixture
+def steady_minute(engine):
+    """For the tests of the per-minute credits: the window follows the database clock, so a test
+    that crossed into a new minute would find fresh credits. Near the end of a minute, wait for the next."""
+    with engine.connect() as connection:
+        second = connection.execute(text("SELECT extract(second FROM clock_timestamp())")).scalar()
+    if second >= 57:
+        time.sleep(60.5 - float(second))
+
+
 @pytest.fixture(autouse=True)
 def clean_tables(engine):
     with engine.begin() as connection:
