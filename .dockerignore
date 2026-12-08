@@ -9,6 +9,5 @@
 secrets
 private
 gen
-docs
 .env
 .env.*

@@ -23,7 +23,9 @@ La relazione, con le scelte progettuali e le figure dell'architettura, è in [RE
 ```
 services/   un microservizio per cartella, ciascuno con il proprio database
 proto/      contratti gRPC
-docs/       diagrammi di architettura e interazioni
+libs/       chassis: libreria comune ai servizi (log, request id, client resilienti, autenticazione)
+scripts/    secret, test, verifica delle invarianti
+postman/    collezione Postman e lo script che la genera
 ```
 
 ## Avvio
