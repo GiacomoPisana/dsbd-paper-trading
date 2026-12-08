@@ -139,6 +139,23 @@ versioni diverse della stessa libreria. Il codice gRPC viene generato in `gen/` 
 La CI su GitHub Actions esegue lo stesso script per ogni servizio, poi costruisce lo stack da zero
 e ci verifica le invarianti.
 
+## Collezione Postman
+
+`postman/paper-trading.postman_collection.json` percorre i quattro servizi come farebbe un utente,
+con un controllo sull'esito atteso a ogni richiesta: registrazione e login, watchlist e prezzi,
+apertura del portafoglio, ordini (eseguiti, rifiutati, ripetuti con la stessa `Idempotency-Key`),
+accessi non consentiti, chiusura del conto. Token, id e chiavi passano da una richiesta all'altra
+da soli, e ogni esecuzione crea un utente nuovo.
+
+1. In Postman: **Import** (Ctrl+O) e scegli il file.
+2. Variabili della collezione: `symbol` è un titolo con un prezzo (AAPL con la chiave Twelve Data;
+   senza chiave `E2E-TEST`, dopo `scripts/check_invariants.py --seed-price`); `orders_client_secret`
+   (contenuto di `secrets/orders_client_secret`) abilita le due richieste con il token di servizio.
+3. **Run collection**, escludendo la cartella 7: le prove di guasto si fanno a mano, spegnendo un
+   servizio come descritto nelle richieste.
+
+La collezione è generata da `postman/build_collection.py`: si modifica lo script, non il JSON.
+
 ## Verifica delle invarianti
 
 Con lo stack avviato, `scripts/check_invariants.py` (solo libreria standard) crea alcuni utenti e

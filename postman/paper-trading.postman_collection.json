@@ -1,0 +1,1917 @@
+{
+  "info": {
+    "name": "DSBD Paper Trading",
+    "description": "Il percorso di un utente sui quattro servizi, con i test sugli esiti attesi. Eseguilo dall'alto in basso (Runner): ogni esecuzione crea un utente nuovo. Generata da postman/build_collection.py.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "users_url",
+      "value": "http://127.0.0.1:8001"
+    },
+    {
+      "key": "market_data_url",
+      "value": "http://127.0.0.1:8002"
+    },
+    {
+      "key": "portfolio_url",
+      "value": "http://127.0.0.1:8003"
+    },
+    {
+      "key": "orders_url",
+      "value": "http://127.0.0.1:8004"
+    },
+    {
+      "key": "symbol",
+      "value": "AAPL"
+    },
+    {
+      "key": "orders_client_secret",
+      "value": ""
+    },
+    {
+      "key": "password",
+      "value": "postman-password-123"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. users: registrazione e login",
+      "description": "Un utente nuovo a ogni esecuzione (email casuale). Il token del login vale 15 minuti.",
+      "item": [
+        {
+          "name": "Registrazione",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{registration_key}}"
+              }
+            ],
+            "url": "{{users_url}}/v1/users",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"email\", \"postman-\" + Date.now() + \"@example.com\");",
+                  "pm.collectionVariables.set(\"registration_key\", pm.variables.replaceIn(\"{{$randomUUID}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "const user = pm.response.json();",
+                  "pm.test(\"account ACTIVE, email normalizzata\", () => { pm.expect(user.status).to.eql(\"ACTIVE\"); pm.expect(user.email).to.eql(pm.collectionVariables.get(\"email\")); });",
+                  "pm.collectionVariables.set(\"user_id\", user.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Registrazione ripetuta (stessa Idempotency-Key)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{registration_key}}"
+              }
+            ],
+            "url": "{{users_url}}/v1/users",
+            "description": "Un client che ripete la richiesta dopo un timeout: stesso utente, nessun duplicato.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"stesso utente\", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"user_id\")));",
+                  "pm.test(\"Idempotent-Replayed\", () => pm.expect(pm.response.headers.get(\"Idempotent-Replayed\")).to.eql(\"true\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Email già registrata → 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{users_url}}/v1/users",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));",
+                  "pm.test(\"type email-taken\", () => pm.expect(pm.response.json().type).to.eql(\"email-taken\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login con password sbagliata → 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{users_url}}/v1/auth/login",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"wrong-password-000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{users_url}}/v1/auth/login",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"token Bearer di 15 minuti\", () => { pm.expect(pm.response.json().token_type).to.eql(\"Bearer\"); pm.expect(pm.response.json().expires_in).to.eql(900); });",
+                  "pm.collectionVariables.set(\"token\", pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Il mio profilo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{users_url}}/v1/users/me",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"sono io\", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"user_id\")));",
+                  "pm.test(\"X-Request-ID nella risposta\", () => pm.expect(pm.response.headers.get(\"X-Request-ID\")).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Senza token → 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{users_url}}/v1/users/me",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. market-data: watchlist e prezzi",
+      "description": "Il titolo è la variabile {{symbol}}. Un titolo mai seguito prima viene scaricato dalla fonte (201, o 202 se la fonte non risponde ora: lo recupera la raccolta).",
+      "item": [
+        {
+          "name": "Segui il titolo",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": "{{market_data_url}}/v1/watchlist/{{symbol}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 201 or 202\", () => pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]));",
+                  "pm.test(\"in watchlist\", () => pm.expect(pm.response.json().symbol).to.eql(pm.collectionVariables.get(\"symbol\").toUpperCase()));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Seguilo di nuovo (PUT idempotente) → 200",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": "{{market_data_url}}/v1/watchlist/{{symbol}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 202\", () => pm.expect(pm.response.code).to.be.oneOf([200, 202]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "La mia watchlist",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{market_data_url}}/v1/watchlist",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"contiene il titolo\", () => pm.expect(pm.response.json().map(i => i.symbol)).to.include(pm.collectionVariables.get(\"symbol\").toUpperCase()));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ultima chiusura",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{market_data_url}}/v1/prices/{{symbol}}/latest",
+            "description": "close con la sua data; stale=true se la raccolta è indietro rispetto all'ultima seduta.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test(\"prezzo come stringa esatta\", () => pm.expect(p.close).to.be.a(\"string\"));",
+                  "pm.test(\"data e freschezza\", () => { pm.expect(p.trade_date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/); pm.expect(p.stale).to.be.a(\"boolean\"); });",
+                  "pm.collectionVariables.set(\"close\", p.close);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Media delle chiusure (5 giorni)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{market_data_url}}/v1/prices/{{symbol}}/average?days=5",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"giorni disponibili ≤ richiesti\", () => pm.expect(pm.response.json().days_available).to.be.at.most(5));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Storico (ultime 10 candele)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{market_data_url}}/v1/prices/{{symbol}}?limit=10",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"candele OHLCV\", () => pm.expect(pm.response.json()[0]).to.include.keys(\"open\", \"high\", \"low\", \"close\", \"volume\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stato della raccolta",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{market_data_url}}/v1/collections/status",
+            "description": "Seduta attesa, titoli indietro, crediti della fonte usati (minuto/giorno), ultima raccolta.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"crediti contati\", () => pm.expect(pm.response.json()).to.have.property(\"credits_used\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Titolo senza prezzo → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{market_data_url}}/v1/prices/NOPRICE/latest",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. portfolio: apertura",
+      "description": "Un portafoglio per utente, con 10.000 USD.",
+      "item": [
+        {
+          "name": "Apri il portafoglio → 201",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{portfolio_url}}/v1/portfolios",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"10000 USD di cash\", () => { pm.expect(pm.response.json().cash).to.eql(\"10000.0000\"); pm.expect(pm.response.json().currency).to.eql(\"USD\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aprilo di nuovo (idempotente) → 200",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{portfolio_url}}/v1/portfolios",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Il mio portafoglio",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{portfolio_url}}/v1/portfolios/me",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"nessuna posizione\", () => pm.expect(pm.response.json().positions).to.eql([]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. orders: esecuzione, rifiuti, idempotenza",
+      "description": "Ogni ordine porta una Idempotency-Key nuova (UUID); le richieste 'ripetute' riusano quella del primo acquisto.",
+      "item": [
+        {
+          "name": "Acquisto di 10 → 201 EXECUTED",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{buy_key}}"
+              }
+            ],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"symbol\": \"{{symbol}}\",\n  \"side\": \"BUY\",\n  \"quantity\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"buy_key\", pm.variables.replaceIn(\"{{$randomUUID}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "const o = pm.response.json();",
+                  "pm.test(\"EXECUTED\", () => pm.expect(o.status).to.eql(\"EXECUTED\"));",
+                  "pm.test(\"prezzo = ultima chiusura arrotondata al centesimo\", () => pm.expect(Number(o.price)).to.be.closeTo(Number(pm.collectionVariables.get(\"close\")), 0.005));",
+                  "pm.test(\"importo = quantità × prezzo\", () => pm.expect(Number(o.amount)).to.be.closeTo(10 * Number(o.price), 0.00001));",
+                  "pm.test(\"Location\", () => pm.expect(pm.response.headers.get(\"Location\")).to.eql(\"/v1/orders/\" + o.id));",
+                  "pm.collectionVariables.set(\"order_id\", o.id);",
+                  "pm.collectionVariables.set(\"cash_after_buy\", o.cash_after);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stesso acquisto, stessa chiave → 200, stesso ordine",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{buy_key}}"
+              }
+            ],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "Il client ripete dopo un timeout: nessun secondo acquisto (invariante 2).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"symbol\": \"{{symbol}}\",\n  \"side\": \"BUY\",\n  \"quantity\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"stesso ordine\", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"order_id\")));",
+                  "pm.test(\"Idempotent-Replayed\", () => pm.expect(pm.response.headers.get(\"Idempotent-Replayed\")).to.eql(\"true\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cash invariato dopo la ripetizione",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{portfolio_url}}/v1/portfolios/me",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"cash come dopo il primo acquisto\", () => pm.expect(pm.response.json().cash).to.eql(pm.collectionVariables.get(\"cash_after_buy\")));",
+                  "pm.test(\"10 azioni\", () => pm.expect(pm.response.json().positions[0].quantity).to.eql(10));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stessa chiave, ordine diverso → 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{buy_key}}"
+              }
+            ],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"symbol\": \"{{symbol}}\",\n  \"side\": \"BUY\",\n  \"quantity\": 11\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));",
+                  "pm.test(\"idempotency-key-reused\", () => pm.expect(pm.response.json().type).to.eql(\"idempotency-key-reused\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Senza Idempotency-Key → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"symbol\": \"{{symbol}}\",\n  \"side\": \"BUY\",\n  \"quantity\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Quantità non intera → 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{k_invalid}}"
+              }
+            ],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"symbol\": \"{{symbol}}\",\n  \"side\": \"BUY\",\n  \"quantity\": 1.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"k_invalid\", pm.variables.replaceIn(\"{{$randomUUID}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 422\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Acquisto oltre il cash → REJECTED",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{k_big}}"
+              }
+            ],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"symbol\": \"{{symbol}}\",\n  \"side\": \"BUY\",\n  \"quantity\": 100000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"k_big\", pm.variables.replaceIn(\"{{$randomUUID}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"INSUFFICIENT_CASH\", () => { pm.expect(pm.response.json().status).to.eql(\"REJECTED\"); pm.expect(pm.response.json().reject_reason).to.eql(\"INSUFFICIENT_CASH\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Vendita oltre le azioni → REJECTED",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{k_oversell}}"
+              }
+            ],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"symbol\": \"{{symbol}}\",\n  \"side\": \"SELL\",\n  \"quantity\": 11\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"k_oversell\", pm.variables.replaceIn(\"{{$randomUUID}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"INSUFFICIENT_SHARES\", () => pm.expect(pm.response.json().reject_reason).to.eql(\"INSUFFICIENT_SHARES\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Titolo senza prezzo → REJECTED",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{k_noprice}}"
+              }
+            ],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"symbol\": \"NOPRICE\",\n  \"side\": \"BUY\",\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"k_noprice\", pm.variables.replaceIn(\"{{$randomUUID}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"NO_PRICE\", () => pm.expect(pm.response.json().reject_reason).to.eql(\"NO_PRICE\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Vendita di 4 → EXECUTED",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{k_sell}}"
+              }
+            ],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"symbol\": \"{{symbol}}\",\n  \"side\": \"SELL\",\n  \"quantity\": 4\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"k_sell\", pm.variables.replaceIn(\"{{$randomUUID}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"EXECUTED, restano 6 azioni\", () => { pm.expect(pm.response.json().status).to.eql(\"EXECUTED\"); pm.expect(pm.response.json().position_after).to.eql(6); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Un ordine",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{orders_url}}/v1/orders/{{order_id}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"data del prezzo usato\", () => pm.expect(pm.response.json().price_date).to.match(/^\\d{4}-/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "I miei ordini",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const orders = pm.response.json();",
+                  "pm.test(\"5 ordini: 2 eseguiti, 3 rifiutati\", () => { pm.expect(orders.length).to.eql(5); pm.expect(orders.filter(o => o.status === \"EXECUTED\").length).to.eql(2); });",
+                  "pm.test(\"dal più recente\", () => pm.expect(orders[0].side).to.eql(\"SELL\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Solo i rifiutati",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{orders_url}}/v1/orders?status=REJECTED",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"3 rifiutati\", () => pm.expect(pm.response.json().length).to.eql(3));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Audit del portafoglio (invariante 3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{portfolio_url}}/v1/portfolios/me/audit",
+            "description": "cash = capitale iniziale − acquisti eseguiti + vendite eseguite, ricalcolato da portfolio.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const a = pm.response.json();",
+                  "pm.test(\"consistent\", () => pm.expect(a.consistent).to.be.true);",
+                  "pm.test(\"2 ordini applicati\", () => pm.expect(a.orders_applied).to.eql(2));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. sicurezza e servizi",
+      "description": "Un secondo utente non vede gli ordini del primo; gli endpoint interni vogliono un token di servizio. Le ultime due richieste partono solo se la variabile orders_client_secret è impostata (contenuto di secrets/orders_client_secret); altrimenti vengono saltate.",
+      "item": [
+        {
+          "name": "Secondo utente: registrazione",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{users_url}}/v1/users",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email2}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"email2\", \"postman-other-\" + Date.now() + \"@example.com\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Secondo utente: login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{users_url}}/v1/auth/login",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email2}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"token2\", pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ordine di un altro utente → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{orders_url}}/v1/orders/{{order_id}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token2}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Endpoint interno con token utente → 403",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{users_url}}/internal/v1/users/{{user_id}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Token di servizio di orders (client credentials)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{users_url}}/v1/auth/token",
+            "description": "OAuth 2.0 client credentials: utente 'orders', password = secrets/orders_client_secret.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "orders",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{orders_client_secret}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"orders_client_secret\")) {",
+                  "    console.log(\"skipped: set the collection variable orders_client_secret\");",
+                  "    pm.execution.skipRequest();  // not sent at all, instead of failing with a confusing 401",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"service_token\", pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Endpoint interno con token di servizio → 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{users_url}}/internal/v1/users/{{user_id}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{service_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"orders_client_secret\")) {",
+                  "    console.log(\"skipped: set the collection variable orders_client_secret\");",
+                  "    pm.execution.skipRequest();  // not sent at all, instead of failing with a confusing 401",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"ACTIVE\", () => pm.expect(pm.response.json().status).to.eql(\"ACTIVE\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. chiusura del conto",
+      "description": "DELETING → portafoglio chiuso → watchlist svuotata → DELETED. Il token resta valido fino alla scadenza, ma ogni azione sensibile ricontrolla lo stato.",
+      "item": [
+        {
+          "name": "Chiudi il conto → 200 DELETED",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Request-ID",
+                "value": "postman-close-{{user_id}}"
+              }
+            ],
+            "url": "{{users_url}}/v1/users/me",
+            "description": "Cerca questo X-Request-ID nei log di users, portfolio e market-data.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 202\", () => pm.expect(pm.response.code).to.be.oneOf([200, 202]));",
+                  "pm.test(\"DELETED (o DELETING se un servizio è giù)\", () => pm.expect(pm.response.json().status).to.be.oneOf([\"DELETED\", \"DELETING\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Portafoglio: CLOSED, conservato",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{portfolio_url}}/v1/portfolios/me",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"CLOSED\", () => pm.expect(pm.response.json().status).to.eql(\"CLOSED\"));",
+                  "pm.test(\"posizioni conservate\", () => pm.expect(pm.response.json().positions[0].quantity).to.eql(6));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Watchlist svuotata",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{market_data_url}}/v1/watchlist",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"vuota\", () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ordine dopo la chiusura → REJECTED",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{k_after_close}}"
+              }
+            ],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"symbol\": \"{{symbol}}\",\n  \"side\": \"BUY\",\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"k_after_close\", pm.variables.replaceIn(\"{{$randomUUID}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"PORTFOLIO_CLOSED\", () => pm.expect(pm.response.json().reject_reason).to.eql(\"PORTFOLIO_CLOSED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login → 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{users_url}}/v1/auth/login",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stessa email di nuovo registrabile → 201",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{users_url}}/v1/users",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"nuovo id\", () => pm.expect(pm.response.json().id).to.not.eql(pm.collectionVariables.get(\"user_id\")));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. guasti (a mano, non nel Runner)",
+      "description": "Prove da fare una alla volta, spegnendo un servizio dal terminale. Prima esegui le cartelle 1 e 3 per avere un utente con il portafoglio aperto.",
+      "item": [
+        {
+          "name": "Ordine con portfolio spento → 202 PENDING",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{k_down}}"
+              }
+            ],
+            "url": "{{orders_url}}/v1/orders",
+            "description": "1) docker compose stop portfolio  2) invia: 202, status PENDING, in ~4 s  3) docker compose start portfolio  4) 'Segui l'ordine' finché diventa EXECUTED (lo completa il worker).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"symbol\": \"{{symbol}}\",\n  \"side\": \"BUY\",\n  \"quantity\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"k_down\", pm.variables.replaceIn(\"{{$randomUUID}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201 or 202\", () => pm.expect(pm.response.code).to.be.oneOf([201, 202]));",
+                  "pm.collectionVariables.set(\"pending_id\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Segui l'ordine in sospeso",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{orders_url}}/v1/orders/{{pending_id}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
