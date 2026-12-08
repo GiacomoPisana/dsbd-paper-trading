@@ -175,12 +175,13 @@ def _apply(order: OrderRequest, session: Session) -> OrderResult:
     reason = None
     if portfolio is None:
         reason = RejectReason.PORTFOLIO_NOT_FOUND
-    elif portfolio.status != PortfolioStatus.OPEN:
-        reason = RejectReason.PORTFOLIO_CLOSED
     else:
+        # Read also when the order is rejected: the reply reports the shares actually held.
         position = session.get(Position, (order.user_id, order.symbol))
         held = position.quantity if position else 0
-        if order.side == Side.BUY and portfolio.cash < amount:
+        if portfolio.status != PortfolioStatus.OPEN:
+            reason = RejectReason.PORTFOLIO_CLOSED
+        elif order.side == Side.BUY and portfolio.cash < amount:
             reason = RejectReason.INSUFFICIENT_CASH
         elif order.side == Side.SELL and held < order.quantity:
             reason = RejectReason.INSUFFICIENT_SHARES

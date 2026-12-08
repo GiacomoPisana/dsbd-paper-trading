@@ -95,6 +95,17 @@ def test_closed_portfolio_rejects_orders(sessions, portfolio):
     assert apply(sessions, order(portfolio)).reject_reason == RejectReason.PORTFOLIO_CLOSED
 
 
+def test_a_rejection_by_a_closed_portfolio_reports_the_shares_held(sessions, portfolio):
+    apply(sessions, order(portfolio, quantity=6))
+    with sessions() as session:
+        service.close_portfolio(portfolio, session)
+
+    result = apply(sessions, order(portfolio, quantity=10))
+    assert result.reject_reason == RejectReason.PORTFOLIO_CLOSED
+    assert result.position_after == 6  # what the user holds, not 0
+    assert result.cash_after == CAPITAL - 600
+
+
 # --- concurrency --------------------------------------------------------------------------------
 
 
