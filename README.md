@@ -40,6 +40,14 @@ docker compose up -d --build
 docker compose ps
 ```
 
+La chiave di [Twelve Data](https://twelvedata.com/register) (piano Basic, gratuito: 8 chiamate al
+minuto, 800 al giorno) serve solo a market-data per raccogliere i prezzi; si trova in
+*Dashboard → API keys*. Senza chiave tutto il resto funziona, e la raccolta dichiara il problema in
+`GET /v1/collections/status`; per provare gli ordini senza prezzi reali si può scrivere un prezzo di
+test con `python3 scripts/check_invariants.py --seed-price` (titolo `E2E-TEST`). La chiave si può
+aggiungere anche dopo: scrivila in `secrets/twelve_data_api_key` e riavvia market-data
+(`docker compose up -d --force-recreate market-data`).
+
 | Servizio | URL locale |
 |----------|------------|
 | `users`  | http://127.0.0.1:8001 (documentazione OpenAPI su `/docs`) |
