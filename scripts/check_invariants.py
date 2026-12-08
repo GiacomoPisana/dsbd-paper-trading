@@ -11,7 +11,7 @@ same Idempotency-Key (a client retrying). Then it checks, crossing what orders a
   3. conservation of cash      cash = initial capital - executed buys + executed sells, with the
                                amounts taken from orders, and positions = bought - sold
 
-Only the standard library: runs with any Python 3.10+.
+Only the standard library: runs with any Python 3.11+.
 
     ./scripts/check_invariants.py                          # a symbol with a price, AAPL by default
     ./scripts/check_invariants.py --symbol MSFT --users 5
@@ -29,8 +29,11 @@ import urllib.request
 import uuid
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as dtime
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 SEED_SYMBOL = "E2E-TEST"
 PASSWORD = "invariants-check-password"
@@ -70,12 +73,33 @@ class Check:
         return all(ok for ok, _ in self.results)
 
 
+def last_closed_session(now: datetime | None = None) -> date:
+    """The last NYSE session already collectable: the same rule as market-data (after 16:30 in New
+    York, Monday to Friday; holidays are not known here, and do not matter for a test price)."""
+    local = (now or datetime.now(UTC)).astimezone(ZoneInfo("America/New_York"))
+    day = local.date()
+    if local.weekday() >= 5 or local.time() < dtime(16, 30):
+        day -= timedelta(days=1)
+    while day.weekday() >= 5:
+        day -= timedelta(days=1)
+    return day
+
+
 def seed_price(symbol: str) -> None:
-    """Write a symbol and one close in market-data's database, for a stack without an API key."""
-    sql = (f"INSERT INTO symbols (symbol, status, checked_through) VALUES ('{symbol}', 'ACTIVE', current_date) "
-           f"ON CONFLICT (symbol) DO NOTHING; "
+    """Write a test symbol with the close of the last session in market-data's database.
+
+    For a stack without a Twelve Data key (the CI): with a key, use a real symbol instead. A test
+    symbol that someone puts in a watchlist would be asked to the source, which does not know it.
+    The data is coherent with what the collection would write: a bar of the last closed session,
+    the symbol checked through it, so that its price is not stale.
+    """
+    session = last_closed_session().isoformat()
+    sql = (f"INSERT INTO symbols (symbol, status, checked_through) VALUES ('{symbol}', 'ACTIVE', '{session}') "
+           f"ON CONFLICT (symbol) DO UPDATE SET status = 'ACTIVE', checked_through = EXCLUDED.checked_through, "
+           f"last_error = NULL; "
+           f"DELETE FROM prices WHERE symbol = '{symbol}' AND trade_date > '{session}'; "
            f"INSERT INTO prices (symbol, trade_date, open, high, low, close, volume) "
-           f"VALUES ('{symbol}', current_date, 186, 188, 185, 187.254999, 1000) ON CONFLICT DO NOTHING;")
+           f"VALUES ('{symbol}', '{session}', 186, 188, 185, 187.254999, 1000) ON CONFLICT DO NOTHING;")
     subprocess.run(["docker", "compose", "exec", "-T", "market-data-db", "psql", "-q", "-U", "market_data",
                     "-d", "market_data", "-c", sql], check=True, cwd=Path(__file__).resolve().parents[1])
 
