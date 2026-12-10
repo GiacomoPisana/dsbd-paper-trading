@@ -30,7 +30,13 @@ postman/    collezione Postman e lo script che la genera
 
 ## Avvio
 
-Requisiti: Docker con Compose v2, `openssl`.
+Requisiti: Docker con Compose v2, `bash` e `openssl` (su Windows: WSL o Git Bash).
+
+> **Attenzione: lancia lo script del passo 1 prima di `docker compose up`.** Senza i file in
+> `secrets/`, Compose non si ferma: dà solo un avviso, e Docker crea al loro posto cartelle vuote di
+> proprietà di root. I database non trovano la password, i servizi non partono, e lo script poi fallisce
+> con *Permission denied*. Se è già successo: `docker compose down`, `sudo rm -rf secrets` (senza
+> `sudo` se la cartella è tua), poi riparti dal passo 1.
 
 ```bash
 # 1. Secret locali (password dei database, chiavi JWT, credenziali dei servizi) in secrets/.
