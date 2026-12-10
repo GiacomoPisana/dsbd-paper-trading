@@ -1,0 +1,7 @@
+# Line endings: LF in the repository and in every checkout, also on Windows with core.autocrlf.
+# The shell scripts run in bash and inside the image builds, where a CRLF breaks them.
+* text=auto eol=lf
+
+*.pdf binary
+*.png binary
+*.svg text
