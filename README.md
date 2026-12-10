@@ -50,15 +50,19 @@ docker compose ps
 
 La chiave di [Twelve Data](https://twelvedata.com/register) (piano Basic, gratuito: 8 chiamate al
 minuto, 800 al giorno) serve solo a market-data per raccogliere i prezzi; si trova in
-*Dashboard → API keys*. Senza chiave tutto il resto funziona, e la raccolta dichiara il problema in
-`GET /v1/collections/status`; per provare gli ordini senza prezzi reali si può scrivere un prezzo di
-test con `python3 scripts/check_invariants.py --seed-price` (titolo `E2E-TEST`). La chiave si può
+*Dashboard → API keys*. Senza chiave tutto il resto funziona: appena si segue un titolo, l'ultima
+raccolta in `GET /v1/collections/status` lo segnala (nota *check the API key*). Per provare gli
+ordini senza prezzi reali si può scrivere un prezzo di test con
+`python3 scripts/check_invariants.py --seed-price` (titolo `E2E-TEST`). La chiave si può
 aggiungere anche dopo: scrivila in `secrets/twelve_data_api_key` e riavvia market-data
 (`docker compose up -d --force-recreate market-data`).
 
+Ogni servizio pubblica la propria documentazione OpenAPI su `/docs` (per esempio
+http://127.0.0.1:8001/docs).
+
 | Servizio | URL locale |
 |----------|------------|
-| `users`  | http://127.0.0.1:8001 (documentazione OpenAPI su `/docs`) |
+| `users`  | http://127.0.0.1:8001 |
 | `market-data` | http://127.0.0.1:8002 |
 | `portfolio` | http://127.0.0.1:8003 (REST), 127.0.0.1:50051 (gRPC) |
 | `orders` | http://127.0.0.1:8004 |
@@ -76,7 +80,7 @@ aggiungere anche dopo: scrivila in `secrets/twelve_data_api_key` e riavvia marke
 | `POST /v1/auth/token` | servizi | Token di servizio (OAuth 2.0 client credentials) |
 | `GET /internal/v1/users/{id}` | servizi | Stato di un utente, per gli altri servizi |
 
-Esempio:
+Esempio (servono `uuidgen` e `jq`):
 
 ```bash
 curl -X POST http://127.0.0.1:8001/v1/users -H 'Content-Type: application/json' \
@@ -103,11 +107,13 @@ nuovi ordini con `PORTFOLIO_CLOSED`. Se un servizio non risponde, la chiusura ri
 | `GET /v1/prices/{symbol}/average?days=N` | autenticato | Media delle chiusure degli ultimi N giorni di borsa |
 | `GET /v1/prices/{symbol}?limit=N` | autenticato | Ultime N candele OHLCV |
 | `GET /v1/collections/status` | autenticato | Seduta attesa, titoli indietro, crediti usati, ultima raccolta |
-| `POST /internal/v1/collections` | servizi | Esegue subito un passaggio di raccolta |
+| `POST /internal/v1/collections` | servizi | Esegue subito un passaggio di raccolta (204 se non c'è nulla da raccogliere) |
 | `DELETE /internal/v1/watchlists/{user_id}` | servizi | Svuota la watchlist (passo della chiusura del conto) |
 
-La raccolta parte da sola ogni minuto e lavora solo dopo le 16:30 di New York: porta ogni titolo
-seguito fino all'ultima seduta chiusa, recuperando anche i giorni eventualmente saltati.
+Un passaggio di raccolta parte da solo ogni minuto, ma lavora solo se qualche titolo seguito è
+indietro rispetto all'ultima seduta chiusa; la seduta di oggi conta come chiusa dalle 16:30 di New
+York. Ogni titolo indietro viene portato in pari con una chiamata, recuperando anche i giorni
+eventualmente saltati.
 
 ### portfolio
 
@@ -135,8 +141,9 @@ gli status gRPC indicano problemi della chiamata: `INVALID_ARGUMENT`, `FAILED_PR
 stessa chiave restituisce l'ordine già creato e non lo applica una seconda volta; la stessa chiave
 con un ordine diverso dà 422. Motivi di rifiuto: `NO_PRICE`, `INSUFFICIENT_CASH`,
 `INSUFFICIENT_SHARES`, `PORTFOLIO_NOT_FOUND`, `PORTFOLIO_CLOSED`, `PRICE_UNAVAILABLE`
-(market-data irraggiungibile per 15 minuti). Se portfolio o market-data non rispondono, l'ordine
-resta `PENDING` e un worker in background lo completa appena tornano.
+(market-data irraggiungibile per 15 minuti), `INVALID_ORDER` (portfolio rifiuta la richiesta come
+malformata: non dovrebbe mai succedere, ed è registrato come errore). Se portfolio o market-data
+non rispondono, l'ordine resta `PENDING` e un worker in background lo completa appena tornano.
 
 Gli errori seguono il formato Problem Details (RFC 9457) e riportano il `request_id`, presente anche
 nell'header `X-Request-ID` della risposta e in ogni riga di log del servizio.
@@ -148,7 +155,7 @@ Servono Python 3.12 e Docker (i test avviano PostgreSQL in container, con Testco
 ```bash
 ./scripts/test.sh                    # chassis e tutti i servizi
 ./scripts/test.sh orders portfolio   # solo alcuni
-./scripts/lock.sh                    # dopo aver modificato un requirements*.in
+./scripts/lock.sh                    # dopo aver modificato un requirements*.in (serve uv)
 ```
 
 Ogni servizio ha il proprio ambiente (`services/<servizio>/.venv`, creato al primo avvio) con le
@@ -176,7 +183,8 @@ La collezione è generata da `postman/build_collection.py`: si modifica lo scrip
 
 ## Verifica delle invarianti
 
-Con lo stack avviato, `scripts/check_invariants.py` (solo libreria standard) crea alcuni utenti e
+Con lo stack avviato, `scripts/check_invariants.py` (Python 3.11 o successivo, solo libreria
+standard; da lanciare nella radice del repository) crea alcuni utenti e
 invia insieme raffiche di ordini: più acquisti di quanti il cash ne consenta, più vendite delle
 azioni possedute, e ogni ordine più volte con la stessa `Idempotency-Key`. Poi incrocia quello che
 dicono orders e portfolio:
